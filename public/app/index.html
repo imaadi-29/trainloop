@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard — TrainLoop</title>
+<link rel="stylesheet" href="/style.css">
+</head><body>
+<header class="top"><a class="brand" href="/app/"><span class="dot">✓</span>TrainLoop</a>
+  <div class="row"><span class="muted small" id="who"></span><button class="ghost small" onclick="logout()">Log out</button></div></header>
+<div class="wrap">
+  <div class="row spread"><div><h1>Training modules</h1><p class="muted" style="margin:0">Created by Claude or by you. Drafts need your review before staff can see them.</p></div>
+    <button onclick="refresh()">↻ Refresh</button></div>
+
+  <div class="card" id="listCard"><div class="list" id="list"><p class="muted">Loading…</p></div></div>
+
+  <div class="card" id="connect">
+    <h2>Connect Claude to this workspace</h2>
+    <p class="muted small" style="margin-top:-6px">This URL is a secret key to your workspace — share it only with people who manage training.</p>
+    <div class="row"><code class="key grow" id="url">…</code><button onclick="copy($('#url').textContent)">Copy</button></div>
+    <ol class="steps small">
+      <li>In Claude, open <b>Customize → Connectors</b> (claude.ai/customize/connectors).</li>
+      <li>Click <b>+ → Add custom connector</b>. Name: <b>TrainLoop</b>. Paste the URL above. Leave OAuth fields empty. Click <b>Add</b>.</li>
+      <li>In a new chat, make sure TrainLoop is enabled in the tools menu, then try:<br>
+        <i>“Turn this SOP into a TrainLoop training module with a quiz: …”</i></li>
+    </ol>
+  </div>
+</div>
+<script src="/common.js"></script>
+<script>
+async function refresh() {
+  const [me, mods] = await Promise.all([api('GET', '/api/me'), api('GET', '/api/modules')]);
+  $('#who').textContent = me.name; $('#url').textContent = me.connector_url;
+  $('#list').innerHTML = mods.length ? mods.map(m => `
+    <a class="item" href="/app/module.html?id=${m.id}">
+      <div class="grow"><div class="t">${esc(m.title)}</div>
+        <div class="small muted">${m.question_count} questions · updated ${fmtDate(m.updated_at)}</div></div>
+      ${m.created_via === 'claude' ? '<span class="pill claude">via Claude</span>' : ''}
+      <span class="pill ${m.status}">${m.status}</span>
+      <div class="small" style="width:110px;text-align:right"><b>${m.passes}</b> passed<br><span class="muted">${m.attempts} attempts</span></div>
+    </a>`).join('')
+    : `<p class="muted">No training yet. Connect Claude below, then ask it to turn one of your procedures into a training module.</p>`;
+}
+refresh();
+setInterval(() => { if (!document.hidden) refresh().catch(()=>{}); }, 10000);
+</script>
+</body></html>

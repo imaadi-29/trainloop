@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: trainloop
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: DEMO_EMAIL
+        value: demo@trainloop.app
+      - key: DEMO_PASSWORD
+        value: demo1234

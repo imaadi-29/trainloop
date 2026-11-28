@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Training — TrainLoop</title>
+<link rel="stylesheet" href="/style.css">
+</head><body>
+<header class="top"><span class="brand"><span class="dot">✓</span><span id="ws">TrainLoop</span></span><span class="muted small">Staff training</span></header>
+<div class="wrap narrow" id="root"><p class="muted">Loading…</p></div>
+<script src="/common.js"></script>
+<script>
+const code = location.pathname.split('/').pop();
+let t, staffName = '';
+const root = $('#root');
+
+function viewStart() {
+  root.innerHTML = `<h1>${esc(t.title)}</h1><p class="muted">${esc(t.summary)}</p>
+    <div class="card"><p class="small muted" style="margin-top:0">${t.sections.length} short sections, then a ${t.questions.length}-question quiz. Pass mark: ${t.pass_mark}%.</p>
+    <label class="f">Your full name</label><input id="name" placeholder="e.g. Priya Sharma" autocomplete="name">
+    <p class="err" id="err"></p><button class="primary" id="start">Start training</button></div>`;
+  $('#start').onclick = () => { staffName = $('#name').value.trim(); if (!staffName) return $('#err').textContent = 'Please enter your name'; viewLesson(); };
+}
+function viewLesson() {
+  root.innerHTML = `<h1>${esc(t.title)}</h1>` + t.sections.map((s, i) =>
+    `<div class="card lesson"><div class="small muted">Section ${i + 1} of ${t.sections.length}</div><h2>${esc(s.heading)}</h2>${renderBody(s.body)}</div>`).join('') +
+    `<button class="primary" id="toQuiz">I’ve read this — take the quiz →</button>`;
+  $('#toQuiz').onclick = viewQuiz; scrollTo(0, 0);
+}
+function viewQuiz() {
+  root.innerHTML = `<h1>Quiz</h1><p class="muted">Answer every question, then submit.</p>` + t.questions.map((q, i) =>
+    `<div class="card"><div class="small muted">Question ${i + 1} of ${t.questions.length}</div><h2>${esc(q.question)}</h2>
+    ${q.options.map((o, j) => `<label class="choice"><input type="radio" name="q${i}" value="${j}">${esc(o)}</label>`).join('')}</div>`).join('') +
+    `<p class="err" id="err"></p><button class="primary" id="submit">Submit answers</button>`;
+  scrollTo(0, 0);
+  $('#submit').onclick = async () => {
+    const answers = t.questions.map((_, i) => { const c = document.querySelector(`input[name=q${i}]:checked`); return c ? Number(c.value) : null; });
+    if (answers.includes(null)) return $('#err').textContent = 'Please answer every question.';
+    $('#submit').disabled = true;
+    try { viewResult(await api('POST', `/api/t/${code}/attempts`, { staff_name: staffName, answers })); }
+    catch (e) { $('#err').textContent = e.message; $('#submit').disabled = false; }
+  };
+}
+function viewResult(r) {
+  root.innerHTML = `<div class="card" style="text-align:center">
+      <div style="font-size:44px">${r.passed ? '🎉' : '📘'}</div>
+      <h1>${r.passed ? 'You passed!' : 'Not quite yet'}</h1>
+      <p class="muted">${esc(staffName)}, you scored <b>${r.score}/${r.total} (${r.percent}%)</b>. Pass mark is ${r.pass_mark}%.<br>
+      ${r.passed ? 'Your manager can now see you are certified.' : 'Review the answers below and try again.'}</p>
+      ${r.passed ? '' : '<button class="primary" id="retry">Review lesson & retry</button>'}</div>` +
+    r.review.map((q, i) => `<div class="card"><div class="small muted">Question ${i + 1}</div><h2>${esc(q.question)}</h2>
+      ${t.questions[i].options.map((o, j) => `<div class="choice ${j === q.correct_index ? 'right' : j === q.chosen ? 'wrong' : ''}">${esc(o)}${j === q.correct_index ? ' ✓' : ''}</div>`).join('')}
+      ${q.explanation ? `<p class="small muted">${esc(q.explanation)}</p>` : ''}</div>`).join('');
+  if (!r.passed) $('#retry').onclick = viewLesson;
+  scrollTo(0, 0);
+}
+(async () => {
+  try { t = await api('GET', `/api/t/${code}`); $('#ws').textContent = t.workspace; document.title = t.title; viewStart(); }
+  catch (e) { root.innerHTML = `<div class="card"><h2>Training unavailable</h2><p class="muted">${esc(e.message)}</p></div>`; }
+})();
+</script>
+</body></html>

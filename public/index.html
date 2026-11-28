@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TrainLoop — turn SOPs into staff training from Claude</title>
+<link rel="stylesheet" href="/style.css">
+</head><body>
+<header class="top"><a class="brand" href="/"><span class="dot">✓</span>TrainLoop</a><span class="muted small">Staff training that runs on your Claude</span></header>
+<div class="wrap">
+  <div class="row" style="align-items:flex-start;gap:40px">
+    <div class="grow hero" style="min-width:300px">
+      <h1>Paste an SOP into Claude. Get live, graded staff training in a minute.</h1>
+      <p class="muted" style="max-width:520px;font-size:17px">Claude writes the lesson and quiz. TrainLoop hosts it, sends it to your team, grades every answer and shows who is certified — long after the chat ends.</p>
+      <ol class="steps muted">
+        <li>Connect TrainLoop to Claude (one URL)</li>
+        <li>Ask Claude: “Turn this procedure into staff training”</li>
+        <li>Review, edit and publish here — share the link with staff</li>
+        <li>See who passed. Ask Claude “who hasn’t passed yet?”</li>
+      </ol>
+    </div>
+    <div class="card" style="width:360px;margin-top:48px">
+      <div class="tabs"><button id="tLogin" class="on">Log in</button><button id="tSignup">Create account</button></div>
+      <form id="f">
+        <div id="nameRow" hidden><label class="f">Business name</label><input name="name" placeholder="e.g. Bean & Co. Cafés"></div>
+        <label class="f">Email</label><input name="email" type="email" required autocomplete="email">
+        <label class="f">Password</label><input name="password" type="password" required minlength="8" autocomplete="current-password">
+        <p class="err" id="err"></p>
+        <button class="primary" style="width:100%;justify-content:center" id="go">Log in</button>
+      </form>
+      <p class="small muted" style="margin-bottom:0">Demo: <b>demo@trainloop.app</b> / <b>demo1234</b></p>
+    </div>
+  </div>
+</div>
+<script src="/common.js"></script>
+<script>
+let mode = 'login';
+function setMode(m){ mode=m; $('#tLogin').classList.toggle('on',m==='login'); $('#tSignup').classList.toggle('on',m==='signup');
+  $('#nameRow').hidden = m!=='signup'; $('#go').textContent = m==='login'?'Log in':'Create account'; $('#err').textContent=''; }
+$('#tLogin').onclick=()=>setMode('login'); $('#tSignup').onclick=()=>setMode('signup');
+$('#f').onsubmit = async (e) => {
+  e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target));
+  try { await api('POST', mode==='login'?'/api/login':'/api/signup', fd);
+    location.href = new URLSearchParams(location.search).get('next') || '/app/'; }
+  catch (err) { $('#err').textContent = err.message; }
+};
+fetch('/api/me').then(r => { if (r.ok && !location.search.includes('next')) location.href = '/app/'; });
+</script>
+</body></html>

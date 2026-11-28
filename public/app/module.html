@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Edit module — TrainLoop</title>
+<link rel="stylesheet" href="/style.css">
+</head><body>
+<header class="top"><a class="brand" href="/app/"><span class="dot">✓</span>TrainLoop</a>
+  <div class="row"><a class="btn ghost small" href="/app/">← All modules</a><button class="ghost small" onclick="logout()">Log out</button></div></header>
+<div class="wrap">
+  <div class="row spread">
+    <div class="row"><span class="pill" id="status">…</span><span class="pill claude" id="via" hidden>created via Claude</span><span class="unsaved" id="dirty" hidden>● Unsaved changes</span></div>
+    <div class="row">
+      <button id="saveBtn" class="primary" onclick="save()">Save changes</button>
+      <button id="pubBtn" onclick="togglePublish()">Publish</button>
+    </div>
+  </div>
+
+  <div class="card" id="shareCard">
+    <div class="row spread"><h2 style="margin:0">Staff link</h2><span class="small muted" id="shareNote"></span></div>
+    <div class="row" style="margin-top:10px"><code class="key grow" id="shareUrl"></code><button onclick="copy($('#shareUrl').textContent)">Copy</button><a class="btn" id="openShare" target="_blank">Open</a></div>
+  </div>
+
+  <div class="card">
+    <h2>Results</h2>
+    <div class="stats" id="stats"></div>
+    <table style="margin-top:12px"><thead><tr><th>Staff member</th><th>Score</th><th>Result</th><th>When</th></tr></thead><tbody id="attempts"></tbody></table>
+  </div>
+
+  <div class="card">
+    <h2>Details</h2>
+    <label class="f">Title</label><input id="title">
+    <label class="f">Summary</label><textarea id="summary" style="min-height:60px"></textarea>
+    <label class="f">Pass mark (%)</label><input id="pass_mark" type="number" min="1" max="100" style="width:120px">
+  </div>
+
+  <div class="card">
+    <div class="row spread"><h2 style="margin:0">Lesson</h2><button onclick="addSection()">+ Section</button></div>
+    <div id="sections"></div>
+  </div>
+
+  <div class="card">
+    <div class="row spread"><h2 style="margin:0">Quiz</h2><button onclick="addQuestion()">+ Question</button></div>
+    <p class="small muted">Select the radio button next to the correct answer.</p>
+    <div id="questions"></div>
+  </div>
+
+  <div class="row spread"><span class="err" id="err"></span><button class="danger" onclick="del()">Delete module</button></div>
+</div>
+<script src="/common.js"></script>
+<script>
+const id = new URLSearchParams(location.search).get('id');
+let mod;
+const markDirty = () => { $('#dirty').hidden = false; };
+
+function sectionHtml(s, i) {
+  return `<div class="sec" data-i="${i}">
+    <div class="row"><input class="grow s-h" value="${esc(s.heading)}" placeholder="Heading">
+      <button class="ghost small" onclick="move('sections',${i},-1)">↑</button><button class="ghost small" onclick="move('sections',${i},1)">↓</button>
+      <button class="ghost small danger" onclick="removeAt('sections',${i})">Remove</button></div>
+    <textarea class="s-b" style="margin-top:6px" placeholder="Lesson text. Start lines with '- ' for bullets.">${esc(s.body)}</textarea></div>`;
+}
+function questionHtml(q, i) {
+  return `<div class="q" data-i="${i}">
+    <div class="row"><b class="small">Q${i + 1}</b><input class="grow q-q" value="${esc(q.question)}">
+      <button class="ghost small danger" onclick="removeAt('questions',${i})">Remove</button></div>
+    ${q.options.map((o, j) => `<div class="opt"><input type="radio" name="c${i}" value="${j}" ${j === q.correct_index ? 'checked' : ''}>
+      <input type="text" class="q-o" value="${esc(o)}"><button class="ghost small" onclick="removeOpt(${i},${j})" ${q.options.length <= 2 ? 'disabled' : ''}>✕</button></div>`).join('')}
+    <div class="row" style="margin-top:6px"><button class="small" onclick="addOpt(${i})" ${q.options.length >= 6 ? 'disabled' : ''}>+ Option</button></div>
+    <label class="f">Explanation (shown after submitting)</label><input class="q-e" value="${esc(q.explanation || '')}"></div>`;
+}
+
+// Read the current form state back into a plain object.
+function collect() {
+  return {
+    title: $('#title').value.trim(), summary: $('#summary').value.trim(), pass_mark: Number($('#pass_mark').value),
+    sections: [...document.querySelectorAll('.sec')].map(el => ({ heading: $('.s-h', el).value.trim(), body: $('.s-b', el).value.trim() })),
+    questions: [...document.querySelectorAll('.q')].map((el, i) => {
+      const q = { question: $('.q-q', el).value.trim(), options: [...el.querySelectorAll('.q-o')].map(o => o.value.trim()),
+        correct_index: Number((el.querySelector(`input[name=c${i}]:checked`) || {}).value ?? 0) };
+      const e = $('.q-e', el).value.trim(); if (e) q.explanation = e; return q;
+    }),
+  };
+}
+function renderEditor() {
+  $('#title').value = mod.title; $('#summary').value = mod.summary; $('#pass_mark').value = mod.pass_mark;
+  $('#sections').innerHTML = mod.sections.map(sectionHtml).join('');
+  $('#questions').innerHTML = mod.questions.map(questionHtml).join('');
+}
+function renderMeta() {
+  $('#status').textContent = mod.status; $('#status').className = 'pill ' + mod.status;
+  $('#via').hidden = mod.created_via !== 'claude';
+  $('#pubBtn').textContent = mod.status === 'published' ? 'Unpublish' : 'Publish';
+  $('#shareUrl').textContent = mod.staff_url; $('#openShare').href = mod.staff_url;
+  $('#shareNote').textContent = mod.status === 'published' ? 'Live — send this to your staff' : 'Publish to make this link work';
+  document.title = mod.title + ' — TrainLoop';
+}
+// Structural edits: collect what's typed, change structure, re-render (keeps typed text).
+function mutate(fn) { Object.assign(mod, collect()); fn(); renderEditor(); markDirty(); }
+const addSection = () => mutate(() => mod.sections.push({ heading: 'New section', body: '' }));
+const addQuestion = () => mutate(() => mod.questions.push({ question: 'New question', options: ['Option A', 'Option B'], correct_index: 0 }));
+const addOpt = (i) => mutate(() => mod.questions[i].options.push('New option'));
+const removeOpt = (i, j) => mutate(() => { const q = mod.questions[i]; q.options.splice(j, 1);
+  if (q.correct_index === j) q.correct_index = 0; else if (q.correct_index > j) q.correct_index--; });
+const removeAt = (key, i) => mutate(() => mod[key].splice(i, 1));
+const move = (key, i, d) => mutate(() => { const a = mod[key], j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; });
+
+async function save(extra = {}) {
+  $('#err').textContent = '';
+  try {
+    const updated = await api('PUT', `/api/modules/${id}`, { ...collect(), ...extra });
+    mod = { ...mod, ...updated }; renderEditor(); renderMeta(); $('#dirty').hidden = true; toast('Saved');
+  } catch (e) { $('#err').textContent = e.message; toast('Not saved — see error'); }
+}
+const togglePublish = () => save({ status: mod.status === 'published' ? 'draft' : 'published' });
+async function del() {
+  if (!confirm('Delete this module and all its results?')) return;
+  await api('DELETE', `/api/modules/${id}`); location.href = '/app/';
+}
+async function loadResults() {
+  const r = await api('GET', `/api/modules/${id}/results`);
+  $('#stats').innerHTML = `<div class="stat"><b>${r.people_count}</b><span class="small muted">people attempted</span></div>
+    <div class="stat"><b>${r.passed.length}</b><span class="small muted">passed</span></div>
+    <div class="stat"><b>${r.not_passed.length}</b><span class="small muted">not passed yet</span></div>
+    <div class="stat"><b>${r.total_attempts}</b><span class="small muted">total attempts</span></div>`;
+  $('#attempts').innerHTML = r.attempts.length ? r.attempts.map(a => `<tr><td>${esc(a.staff_name)}</td><td>${a.score}/${a.total} (${a.percent}%)</td>
+    <td><span class="pill ${a.passed ? 'published' : 'fail'}">${a.passed ? 'Passed' : 'Not passed'}</span></td><td class="muted">${fmtDate(a.created_at)}</td></tr>`).join('')
+    : `<tr><td colspan="4" class="muted">No attempts yet.</td></tr>`;
+}
+document.addEventListener('input', (e) => { if (e.target.closest('.card')) markDirty(); });
+window.addEventListener('beforeunload', (e) => { if (!$('#dirty').hidden) e.preventDefault(); });
+(async () => {
+  try { mod = await api('GET', `/api/modules/${id}`); } catch (e) { $('.wrap').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  renderEditor(); renderMeta(); loadResults();
+  setInterval(() => { if (!document.hidden) loadResults().catch(() => {}); }, 10000);
+})();
+</script>
+</body></html>
